@@ -22,7 +22,7 @@ constexpr UINT WM_TRAY = WM_APP + 1;
 enum { ID_SETTINGS=100, ID_PREVIEW, ID_EXIT, ID_SAVE, ID_BROWSE, ID_GATE };
 struct Settings {
     int minutes=45, repeat=60, rest=300, opacity=85, size=128, limit=12;
-    bool startup=true, detect=true;
+    bool startup=true;
     std::wstring image;
 } cfg;
 HINSTANCE instance;
@@ -37,7 +37,7 @@ uint64_t previousTick{}, lockStarted{};
 ReminderTimer timer;
 std::vector<HWND> popups;
 std::unique_ptr<Bitmap> picture;
-HWND fields[10]{};
+HWND fields[8]{};
 
 std::wstring exePath() {
     std::wstring p(32768,L'\0');
@@ -55,7 +55,7 @@ void loadConfig() {
     cfg.minutes=number(L"minutes",45,1,240); cfg.repeat=number(L"repeat",60,5,3600);
     cfg.rest=number(L"rest",300,10,3600); cfg.opacity=number(L"opacity",85,10,100);
     cfg.size=number(L"size",128,48,256); cfg.limit=number(L"limit",12,4,32);
-    cfg.startup=number(L"startup",1,0,1)!=0; cfg.detect=number(L"detect",1,0,1)!=0;
+    cfg.startup=number(L"startup",1,0,1)!=0;
     wchar_t image[32768]{}; GetPrivateProfileStringW(L"settings",L"image",L"",image,32768,configPath.c_str()); cfg.image=image;
 }
 bool startup(bool enabled) {
@@ -72,7 +72,7 @@ bool saveConfig(const Settings& s) {
     if(f==INVALID_HANDLE_VALUE) return false;
     std::wstring text=L"\xFEFF[settings]\r\n";
     auto add=[&](const wchar_t* k,int v){text+=std::wstring(k)+L"="+std::to_wstring(v)+L"\r\n";};
-    add(L"minutes",s.minutes);add(L"repeat",s.repeat);add(L"rest",s.rest);add(L"opacity",s.opacity);add(L"size",s.size);add(L"limit",s.limit);add(L"startup",s.startup);add(L"detect",s.detect);
+    add(L"minutes",s.minutes);add(L"repeat",s.repeat);add(L"rest",s.rest);add(L"opacity",s.opacity);add(L"size",s.size);add(L"limit",s.limit);add(L"startup",s.startup);
     text+=L"image="+s.image+L"\r\n";
     DWORD written{}, bytes=(DWORD)(text.size()*sizeof(wchar_t));
     bool ok=WriteFile(f,text.data(),bytes,&written,nullptr)&&written==bytes;
@@ -189,25 +189,24 @@ LRESULT CALLBACK SettingsProc(HWND h,UINT m,WPARAM w,LPARAM l) {
         int nums[]={cfg.minutes,cfg.repeat,cfg.rest,cfg.opacity,cfg.size,cfg.limit};
         for(int i=0;i<6;i++) {control(h,L"STATIC",labels[i],0,24,62+i*38,310,26);fields[i]=control(h,L"EDIT",std::to_wstring(nums[i]).c_str(),ES_NUMBER|WS_TABSTOP,350,58+i*38,145,28);SendMessageW(fields[i],EM_SETLIMITTEXT,5,0);}
         fields[6]=control(h,L"BUTTON",L"登录 Windows 时自动启动",BS_AUTOCHECKBOX|WS_TABSTOP,24,292,470,28);SendMessageW(fields[6],BM_SETCHECK,cfg.startup?BST_CHECKED:BST_UNCHECKED,0);
-        fields[7]=control(h,L"BUTTON",L"仅检测到操作活动时累计喝水计时",BS_AUTOCHECKBOX|WS_TABSTOP,24,327,470,28);SendMessageW(fields[7],BM_SETCHECK,cfg.detect?BST_CHECKED:BST_UNCHECKED,0);
-        control(h,L"STATIC",L"提醒图片（留空使用内置像素小鸭）",0,24,368,470,24);
-        fields[8]=control(h,L"EDIT",cfg.image.c_str(),ES_AUTOHSCROLL|WS_TABSTOP,24,398,365,30);
-        control(h,L"BUTTON",L"选择…",WS_TABSTOP,401,398,94,30,ID_BROWSE);
-        control(h,L"STATIC",L"提醒不会抢焦点或挡住鼠标。持续操作时追加图片；\n达到连续休息时长后统一消失。保存后重新开始计时。",0,24,445,475,48);
-        control(h,L"BUTTON",L"保存设置",BS_DEFPUSHBUTTON|WS_TABSTOP,280,511,105,34,ID_SAVE);
-        control(h,L"BUTTON",L"取消",WS_TABSTOP,399,511,95,34,IDCANCEL);return 0;
+        control(h,L"STATIC",L"提醒图片（留空使用内置像素小鸭）",0,24,333,470,24);
+        fields[7]=control(h,L"EDIT",cfg.image.c_str(),ES_AUTOHSCROLL|WS_TABSTOP,24,363,365,30);
+        control(h,L"BUTTON",L"选择…",WS_TABSTOP,401,363,94,30,ID_BROWSE);
+        control(h,L"STATIC",L"短暂空闲照常计时，连续休息达标后清除提醒并重置。\n保存设置后重新计时。",0,24,410,475,48);
+        control(h,L"BUTTON",L"保存设置",BS_DEFPUSHBUTTON|WS_TABSTOP,280,476,105,34,ID_SAVE);
+        control(h,L"BUTTON",L"取消",WS_TABSTOP,399,476,95,34,IDCANCEL);return 0;
     }
     case WM_COMMAND:
         if(LOWORD(w)==IDCANCEL){DestroyWindow(h);return 0;}
         if(LOWORD(w)==ID_BROWSE) {
             wchar_t path[32768]{};OPENFILENAMEW ofn{};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=h;ofn.lpstrFilter=L"图片 (PNG/JPEG/BMP/GIF)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0\0";ofn.lpstrFile=path;ofn.nMaxFile=32768;ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
-            if(GetOpenFileNameW(&ofn))SetWindowTextW(fields[8],path);
+            if(GetOpenFileNameW(&ofn))SetWindowTextW(fields[7],path);
             return 0;
         }
         if(LOWORD(w)==ID_SAVE) {
             Settings next=cfg;int* nums[]={&next.minutes,&next.repeat,&next.rest,&next.opacity,&next.size,&next.limit};int lows[]={1,5,10,10,48,4},highs[]={240,3600,3600,100,256,32};
             for(int i=0;i<6;i++){auto s=value(fields[i]);wchar_t* end{};long n=wcstol(s.c_str(),&end,10);if(s.empty()||*end||n<lows[i]||n>highs[i]){error(h,L"请按标注范围填写有效数字。");SetFocus(fields[i]);return 0;}*nums[i]=(int)n;}
-            next.startup=SendMessageW(fields[6],BM_GETCHECK,0,0)==BST_CHECKED;next.detect=SendMessageW(fields[7],BM_GETCHECK,0,0)==BST_CHECKED;next.image=value(fields[8]);
+            next.startup=SendMessageW(fields[6],BM_GETCHECK,0,0)==BST_CHECKED;next.image=value(fields[7]);
             auto img=loadPicture(next);if(!next.image.empty()&&!img){error(h,L"无法读取图片。请选择有效图片，宽高均不得超过 8192 像素。");return 0;}
             if(!startup(next.startup)){error(h,L"无法更新当前用户的开机启动设置。");return 0;}
             if(!saveConfig(next)){startup(cfg.startup);error(h,L"无法保存设置，请检查本地应用数据目录的写入权限。");return 0;}
@@ -218,7 +217,13 @@ LRESULT CALLBACK SettingsProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     return DefWindowProcW(h,m,w,l);
 }
 void openSettings() {
-    settingsWindow=CreateWindowExW(WS_EX_DLGMODALFRAME,L"BigWaterSettings",L"吨吨水 · 设置",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,CW_USEDEFAULT,CW_USEDEFAULT,540,600,mainWindow,nullptr,instance,nullptr);
+    constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    constexpr DWORD exStyle = WS_EX_DLGMODALFRAME;
+    RECT bounds{0, 0, 520, 530};
+    AdjustWindowRectEx(&bounds, style, FALSE, exStyle);
+    settingsWindow = CreateWindowExW(exStyle, L"BigWaterSettings", L"吨吨水 · 设置", style,
+        CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left, bounds.bottom - bounds.top,
+        mainWindow, nullptr, instance, nullptr);
     ShowWindow(settingsWindow,SW_SHOW);SetForegroundWindow(settingsWindow);
 }
 LRESULT CALLBACK OverlayProc(HWND h,UINT m,WPARAM w,LPARAM l) {
@@ -247,7 +252,7 @@ LRESULT CALLBACK MainProc(HWND h,UINT m,WPARAM w,LPARAM l) {
         }
         LASTINPUTINFO input{sizeof(input),0};if(!GetLastInputInfo(&input))return 0;
         DWORD idle=GetTickCount()-input.dwTime;
-        auto event=timer.tick(delta,idle,(uint64_t)cfg.minutes*60000,(uint64_t)cfg.repeat*1000,(uint64_t)cfg.rest*1000,cfg.detect,cfg.limit);
+        auto event=timer.tick(delta,idle,(uint64_t)cfg.minutes*60000,(uint64_t)cfg.repeat*1000,(uint64_t)cfg.rest*1000,cfg.limit);
         if(event==ReminderTimer::Event::Clear)clearPopups();
         if(event==ReminderTimer::Event::Add){if(timer.count==1)clearPopups();addPopup();}
         return 0;

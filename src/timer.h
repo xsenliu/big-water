@@ -9,21 +9,19 @@ struct ReminderTimer {
     enum class Event { None, Add, Clear };
     void reset() { elapsed = sincePopup = count = 0; resting = false; }
     Event tick(uint64_t delta, uint64_t idle, uint64_t interval,
-               uint64_t repeat, uint64_t rest, bool detect, unsigned limit) {
+               uint64_t repeat, uint64_t rest, unsigned limit) {
         if (idle >= rest) {
             bool clear = count != 0;
             reset(); resting = true;
             return clear ? Event::Clear : Event::None;
         }
         if (resting) {
-            if (idle > 2000) return Event::None;
             resting = false;
             delta = 0;
         }
-        // Short pauses pause accumulation; a sufficient rest resets the cycle.
-        if (detect && idle > 2000) return Event::None;
         elapsed += delta;
         sincePopup += delta;
+        // Only additional pictures require recent input.
         if ((!count && elapsed >= interval) ||
             (count && count < limit && sincePopup >= repeat && idle <= 2000)) {
             ++count; sincePopup = 0;
